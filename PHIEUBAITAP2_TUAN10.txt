@@ -1,0 +1,94 @@
+CREATE OR REPLACE PACKAGE pkg_state AS
+    g_row_count NUMBER := 0;
+END pkg_state;
+/
+-- A
+CREATE OR REPLACE TRIGGER trg_CapNhatXuat
+FOR UPDATE ON Xuat
+COMPOUND TRIGGER
+
+BEFORE STATEMENT IS
+BEGIN
+    pkg_state.g_row_count := 0;
+END BEFORE STATEMENT;
+
+BEFORE EACH ROW IS
+    v_soluong NUMBER;
+    v_chenhlech NUMBER;
+BEGIN
+    pkg_state.g_row_count := pkg_state.g_row_count + 1;
+
+    IF pkg_state.g_row_count > 1 THEN
+        RAISE_APPLICATION_ERROR(-20001,'Chi duoc cap nhat 1 dong');
+    END IF;
+
+    v_chenhlech := :NEW.SoLuongX - :OLD.SoLuongX;
+
+    IF v_chenhlech > 0 THEN
+        SELECT SoLuong
+        INTO v_soluong
+        FROM SanPham
+        WHERE MaSP = :NEW.MaSP;
+
+        IF v_soluong < v_chenhlech THEN
+            RAISE_APPLICATION_ERROR(-20002,'Khong du hang de cap nhat');
+        END IF;
+    END IF;
+
+    UPDATE SanPham
+    SET SoLuong = SoLuong - v_chenhlech
+    WHERE MaSP = :NEW.MaSP;
+
+END BEFORE EACH ROW;
+
+END trg_CapNhatXuat;
+/
+UPDATE Xuat
+SET SoLuongX = 2
+WHERE SoHDX='X01' AND MaSP='SP1';
+-- B
+CREATE OR REPLACE TRIGGER trg_CapNhatNhap
+FOR UPDATE ON Nhap
+COMPOUND TRIGGER
+
+BEFORE STATEMENT IS
+BEGIN
+    pkg_state.g_row_count := 0;
+END BEFORE STATEMENT;
+
+BEFORE EACH ROW IS
+    v_chenhlech NUMBER;
+BEGIN
+    pkg_state.g_row_count := pkg_state.g_row_count + 1;
+
+    IF pkg_state.g_row_count > 1 THEN
+        RAISE_APPLICATION_ERROR(-20001,'Chi duoc cap nhat 1 dong');
+    END IF;
+
+    v_chenhlech := :NEW.SoLuongN - :OLD.SoLuongN;
+
+    UPDATE SanPham
+    SET SoLuong = SoLuong + v_chenhlech
+    WHERE MaSP = :NEW.MaSP;
+
+END BEFORE EACH ROW;
+
+END trg_CapNhatNhap;
+/
+UPDATE Nhap
+SET SoLuongN = 20
+WHERE SoHDN='N01' AND MaSP='SP1';
+-- C
+CREATE OR REPLACE TRIGGER trg_XoaNhap
+AFTER DELETE ON Nhap
+FOR EACH ROW
+BEGIN
+    UPDATE SanPham
+    SET SoLuong = SoLuong - :OLD.SoLuongN
+    WHERE MaSP = :OLD.MaSP;
+END;
+/
+DELETE FROM Nhap
+WHERE SoHDN='N01' AND MaSP='SP1';
+DELETE FROM Nhap
+WHERE SoHDN='N01' AND MaSP='SP1';

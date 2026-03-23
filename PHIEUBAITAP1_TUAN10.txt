@@ -1,0 +1,64 @@
+-- A
+CREATE OR REPLACE TRIGGER trg_Nhap
+BEFORE INSERT ON Nhap
+FOR EACH ROW
+DECLARE
+    v_dem NUMBER;
+BEGIN
+    SELECT COUNT(*)
+    INTO v_dem
+    FROM SanPham
+    WHERE MaSP = :NEW.MaSP;
+
+    IF v_dem = 0 THEN
+        RAISE_APPLICATION_ERROR(-20001,'MaSP khong ton tai');
+    END IF;
+
+    IF :NEW.SoLuongN <= 0 OR :NEW.DonGiaN <= 0 THEN
+        RAISE_APPLICATION_ERROR(-20002,'SoLuongN va DonGiaN phai >0');
+    END IF;
+
+    UPDATE SanPham
+    SET SoLuong = SoLuong + :NEW.SoLuongN
+    WHERE MaSP = :NEW.MaSP;
+
+END;
+/
+-- B
+CREATE OR REPLACE TRIGGER trg_Xuat
+BEFORE INSERT ON Xuat
+FOR EACH ROW
+DECLARE
+    v_soluong NUMBER;
+BEGIN
+    SELECT SoLuong
+    INTO v_soluong
+    FROM SanPham
+    WHERE MaSP = :NEW.MaSP;
+
+    IF :NEW.SoLuongX > v_soluong THEN
+        RAISE_APPLICATION_ERROR(-20001,'Khong du hang de xuat');
+    END IF;
+
+    IF :NEW.SoLuongX <= 0 THEN
+        RAISE_APPLICATION_ERROR(-20002,'SoLuongX phai >0');
+    END IF;
+
+    UPDATE SanPham
+    SET SoLuong = SoLuong - :NEW.SoLuongX
+    WHERE MaSP = :NEW.MaSP;
+
+END;
+/
+-- C
+CREATE OR REPLACE TRIGGER trg_XoaXuat
+AFTER DELETE ON Xuat
+FOR EACH ROW
+BEGIN
+
+    UPDATE SanPham
+    SET SoLuong = SoLuong + :OLD.SoLuongX
+    WHERE MaSP = :OLD.MaSP;
+
+END;
+/

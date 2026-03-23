@@ -1,0 +1,226 @@
+-- A
+CREATE OR REPLACE TRIGGER trg_DatPhong
+BEFORE INSERT ON HoaDon
+FOR EACH ROW
+DECLARE
+v_dem NUMBER;
+v_trangthai VARCHAR2(20);
+v_gia NUMBER;
+v_max NUMBER;
+v_songay NUMBER;
+BEGIN
+
+SELECT COUNT(*) INTO v_dem
+FROM KhachHang
+WHERE MaKH = :NEW.MaKH;
+
+IF v_dem = 0 THEN
+RAISE_APPLICATION_ERROR(-20001,'Khach hang khong ton tai');
+END IF;
+
+SELECT TrangThai, GiaTheoNgay, SoNguoiToiDa
+INTO v_trangthai, v_gia, v_max
+FROM Phong
+WHERE MaPhong = :NEW.MaPhong;
+
+IF v_trangthai <> 'TRONG' THEN
+RAISE_APPLICATION_ERROR(-20002,'Phong khong trong');
+END IF;
+
+IF :NEW.SoNguoi > v_max THEN
+RAISE_APPLICATION_ERROR(-20003,'Vuot so nguoi toi da');
+END IF;
+
+IF :NEW.NgayNhan >= :NEW.NgayTra THEN
+RAISE_APPLICATION_ERROR(-20004,'Ngay khong hop le');
+END IF;
+
+IF :NEW.NgayNhan < TRUNC(SYSDATE) THEN
+RAISE_APPLICATION_ERROR(-20005,'Ngay nhan khong hop le');
+END IF;
+
+v_songay := :NEW.NgayTra - :NEW.NgayNhan;
+
+:NEW.TongTien := v_songay * v_gia;
+
+UPDATE Phong
+SET TrangThai = 'DA_THUE'
+WHERE MaPhong = :NEW.MaPhong;
+
+END;
+/
+UPDATE Phong SET TrangThai='TRONG' WHERE MaPhong='P01';
+
+INSERT INTO HoaDon
+VALUES(
+'HD01',
+'KH01',
+'P01',
+SYSDATE,
+SYSDATE+2,
+2,
+NULL,
+'CHO_NHAN'
+);
+-- B
+CREATE OR REPLACE TRIGGER trg_CapNhatTrangThaiHD
+BEFORE UPDATE OF TrangThai ON HoaDon
+FOR EACH ROW
+BEGIN
+
+IF :OLD.TrangThai = 'CHO_NHAN' AND :NEW.TrangThai NOT IN ('DANG_O','HUY') THEN
+RAISE_APPLICATION_ERROR(-20001,'Trang thai khong hop le');
+END IF;
+
+IF :OLD.TrangThai = 'DANG_O' AND :NEW.TrangThai <> 'DA_TRA' THEN
+RAISE_APPLICATION_ERROR(-20002,'Trang thai khong hop le');
+END IF;
+
+IF :OLD.TrangThai IN ('DA_TRA','HUY') THEN
+RAISE_APPLICATION_ERROR(-20003,'Khong duoc thay doi');
+END IF;
+
+IF :NEW.TrangThai = 'DA_TRA' THEN
+
+UPDATE Phong
+SET TrangThai='TRONG'
+WHERE MaPhong=:OLD.MaPhong;
+
+INSERT INTO LichSuPhong
+VALUES(
+'LS'||TO_CHAR(SYSDATE,'HH24MISS'),
+:OLD.MaPhong,
+:OLD.MaHD,
+:OLD.NgayNhan,
+:OLD.NgayTra,
+'Khach da tra phong'
+);
+
+END IF;
+
+IF :NEW.TrangThai = 'HUY' THEN
+
+UPDATE Phong
+SET TrangThai='TRONG'
+WHERE MaPhong=:OLD.MaPhong;
+
+END IF;
+
+END;
+/
+UPDATE HoaDon
+SET TrangThai='DANG_O'
+WHERE MaHD='HD01';
+UPDATE HoaDon
+SET TrangThai='DA_TRA'
+WHERE MaHD='HD01';
+SELECT * FROM Phong;
+SELECT * FROM LichSuPhong;
+-- C
+CREATE OR REPLACE PACKAGE pkg_cp AS
+g_count NUMBER := 0;
+END pkg_cp;
+/
+CREATE OR REPLACE TRIGGER trg_SuaChiPhi
+FOR INSERT OR UPDATE ON ChiPhiPhuThu
+COMPOUND TRIGGER
+
+BEFORE STATEMENT IS
+BEGIN
+pkg_cp.g_count := 0;
+END BEFORE STATEMENT;
+
+BEFORE EACH ROW IS
+BEGIN
+
+pkg_cp.g_count := pkg_cp.g_count + 1;
+
+IF pkg_cp.g_count > 5 THEN
+RAISE_APPLICATION_ERROR(-20001,'Toi da 5 chi phi');
+END IF;
+
+IF :NEW.SoTien <= 0 OR :NEW.SoTien >= 50000000 THEN
+RAISE_APPLICATION_ERROR(-20002,'So tien khong hop le');
+END IF;
+
+END BEFORE EACH ROW;
+
+AFTER STATEMENT IS
+BEGIN
+
+UPDATE HoaDon hd
+SET TongTien =
+(
+SELECT NVL(SUM(SoTien),0)
+FROM ChiPhiPhuThu
+WHERE MaHD = hd.MaHD
+)
++
+(
+SELECT (NgayTra-NgayNhan) *
+(SELECT GiaTheoNgay FROM Phong WHERE MaPhong=hd.MaPhong)
+FROM HoaDon
+WHERE MaHD=hd.MaHD
+);
+
+END AFTER STATEMENT;
+
+END trg_SuaChiPhi;
+/
+INSERT INTO ChiPhiPhuThu
+VALUES('CP01','HD01','Nuoc',100000,SYSDATE);
+
+INSERT INTO ChiPhiPhuThu
+VALUES('CP02','HD01','Giat ui',200000,SYSDATE);
+SELECT * FROM HoaDon;
+SELECT * FROM ChiPhiPhuThu;
+-- D
+CREATE SEQUENCE SEQ_HD START WITH 1;
+CREATE OR REPLACE VIEW vw_PhongTrong AS
+SELECT 
+    MaPhong,
+    LoaiPhong,
+    TrangThai,
+    GiaTheoGio,
+    GiaTheoNgay,
+    SoNguoiToiDa,
+    CAST(NULL AS VARCHAR2(10)) AS MaKH
+FROM Phong
+WHERE TrangThai='TRONG';
+CREATE OR REPLACE TRIGGER trg_vwPhongTrong_ins
+INSTEAD OF INSERT ON vw_PhongTrong
+FOR EACH ROW
+DECLARE
+v_mahd VARCHAR2(10);
+BEGIN
+
+v_mahd := 'HD' || TO_CHAR(SEQ_HD.NEXTVAL,'FM0000');
+
+INSERT INTO HoaDon(
+MaHD,
+MaKH,
+MaPhong,
+NgayNhan,
+NgayTra,
+SoNguoi,
+TrangThai
+)
+VALUES(
+v_mahd,
+:NEW.MaKH,
+:NEW.MaPhong,
+SYSDATE,
+SYSDATE+1,
+1,
+'CHO_NHAN'
+);
+
+END;
+/
+
+INSERT INTO KhachHang
+VALUES ('KH01','Nguyen Van A','123456','0901','a@gmail.com','VN');
+INSERT INTO vw_PhongTrong (MaPhong, MaKH)
+VALUES ('P01','KH01');
+SELECT * FROM HoaDon;
+SELECT * FROM Phong;
